@@ -1,0 +1,202 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AREVO SPORT</title>
+<style>
+body { margin: 0; font-family: 'Poppins', sans-serif; background: #f2f2f2; color: #001f3f; }
+header { background: #001f3f; color: white; padding: 1rem; text-align: center; font-weight: bold; font-size: 1.5rem; position: sticky; top: 0; z-index: 10; }
+nav { display: flex; justify-content: center; background: #003366; flex-wrap: wrap; }
+nav a { color: white; padding: 1rem; text-decoration: none; flex: 1; text-align: center; cursor: pointer; transition: 0.3s; }
+nav a:hover { background: #004080; }
+.container { padding: 1rem; display: none; }
+.active { display: block; }
+.input { width: 100%; padding: 0.5rem; margin: 0.5rem 0; border-radius: 5px; border: 1px solid #ccc; }
+.input:focus { outline: none; border-color: #0074D9; }
+.btn { background: #0074D9; color: white; padding: 0.5rem 1rem; border: none; border-radius: 5px; cursor: pointer; margin: 2px; }
+.btn:hover { background: #005fa3; }
+.match, .news { background: #fff; margin: 1rem 0; padding: 1rem; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+.match img, .news img { width: 100%; border-radius: 10px; }
+.blur-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; flex-direction: column; color: white; font-size: 1.2rem; background: rgba(0,0,0,0.4); }
+.loading-overlay { position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; color:white; font-size:2rem; z-index:9999; flex-direction: column; }
+.loader { border: 8px solid #f3f3f3; border-top: 8px solid #0074D9; border-radius: 50%; width: 60px; height: 60px; animation: spin 1s linear infinite; }
+@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="loading-overlay" id="loading">
+  <div class="loader"></div>
+  Loading...
+</div>
+<header>AREVO SPORT</header>
+<nav>
+  <a onclick="showPage('home')">Home</a>
+  <a onclick="showPage('live')">Live Matches</a>
+  <a onclick="showPage('news')">News</a>
+  <a onclick="showPage('profile')">Profile</a>
+  <a onclick="showPage('adminLogin')">Admin</a>
+</nav><div id="home" class="container active">
+  <h2>Featured Matches</h2>
+  <div id="homeMatches"></div>
+  <h2>Latest News</h2>
+  <div id="homeNews"></div>
+</div><div id="live" class="container">
+  <h2>Live Matches</h2>
+  <div id="liveMatches"></div>
+</div><div id="news" class="container">
+  <h2>News</h2>
+  <div id="allNews"></div>
+</div><div id="profile" class="container">
+  <h2>Your Profile</h2>
+  <div id="userInfo"></div>
+</div><div id="adminLogin" class="container">
+  <h2>Admin Panel Login</h2>
+  <input type="password" id="adminPass" class="input" placeholder="Enter Admin Password">
+  <button class="btn" onclick="checkAdmin()">Enter</button>
+</div><div id="adminPanel" class="container">
+  <h2>Admin Panel</h2>
+  <h3>Add Match</h3>
+  <input type="text" id="matchTitle" class="input" placeholder="Match Title">
+  <input type="text" id="matchPoster" class="input" placeholder="Poster URL">
+  <input type="text" id="matchStream" class="input" placeholder="Stream Link">
+  <input type="text" id="matchDesc" class="input" placeholder="Description">
+  <input type="datetime-local" id="matchStartTime" class="input">
+  <button class="btn" onclick="addMatch()">Add Match</button>  <h3>Add News</h3>
+  <input type="text" id="newsTitle" class="input" placeholder="News Title">
+  <input type="text" id="newsImage" class="input" placeholder="Image URL">
+  <textarea id="newsContent" class="input" placeholder="News Content"></textarea>
+  <button class="btn" onclick="addNews()">Add News</button>  <h3>Manual Subscription Activation</h3>
+  <input type="text" id="manualUserID" class="input" placeholder="Enter User ID (e.g., USER1)">
+  <input type="number" id="manualDays" class="input" placeholder="Enter Subscription Days">
+  <button class="btn" onclick="manualActivateSub()">Activate Subscription</button>
+</div><script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script><script>
+const firebaseConfig = { apiKey: "AIzaSyDOgMgzjbyXP-Lsbh52aEruTlE5r3WxY5o", authDomain: "arevotv-b5c6b.firebaseapp.com", databaseURL: "https://arevotv-b5c6b-default-rtdb.firebaseio.com", projectId: "arevotv-b5c6b", storageBucket: "arevotv-b5c6b.appspot.com", messagingSenderId: "1088809226699", appId: "1:1088809226699:web:1a6da1ff38c88d9e4d664e" };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let currentUser = null;
+let isAdmin = false;
+
+window.onload = () => {
+  checkUser();
+  render();
+};
+
+function showPage(page) {
+  document.querySelectorAll('.container').forEach(div => div.classList.remove('active'));
+  document.getElementById(page).classList.add('active');
+}
+
+function checkUser() {
+  let storedUser = localStorage.getItem('userID');
+  if (!storedUser) {
+    const name = prompt('Enter your name:');
+    db.ref('counters/users').transaction(count => (count || 0) + 1).then(result => {
+      const userID = 'USER' + result.snapshot.val();
+      db.ref('users/' + userID).set({ name, subscription: { active: false, expires: "" } });
+      localStorage.setItem('userID', userID);
+      currentUser = userID;
+      updateUserInfo(name, userID, 'Inactive');
+    });
+  } else {
+    currentUser = storedUser;
+    db.ref('users/' + currentUser).once('value').then(snapshot => {
+      const data = snapshot.val();
+      const subStatus = data.subscription.active ? 'Active until ' + data.subscription.expires : 'Inactive';
+      updateUserInfo(data.name, currentUser, subStatus);
+    });
+  }
+}
+
+function updateUserInfo(name, id, status) {
+  document.getElementById('userInfo').innerHTML = `<p>Name: ${name}</p><p>ID: ${id}</p><p>Subscription: ${status}</p>`;
+}
+
+function checkAdmin() {
+  const pass = document.getElementById('adminPass').value;
+  if (pass === '1234') {
+    isAdmin = true;
+    showPage('adminPanel');
+  } else {
+    alert('Wrong Password');
+  }
+}
+
+function addMatch() {
+  const title = document.getElementById('matchTitle').value;
+  const poster = document.getElementById('matchPoster').value;
+  const stream = document.getElementById('matchStream').value;
+  const desc = document.getElementById('matchDesc').value;
+  const startTime = document.getElementById('matchStartTime').value;
+  db.ref('matches').push({ title, poster, stream, desc, startTime, score: '0-0' });
+}
+
+function addNews() {
+  const title = document.getElementById('newsTitle').value;
+  const image = document.getElementById('newsImage').value;
+  const content = document.getElementById('newsContent').value;
+  db.ref('news').push({ title, image, content });
+}
+
+function manualActivateSub() {
+  const userID = document.getElementById('manualUserID').value.trim();
+  const days = parseInt(document.getElementById('manualDays').value.trim());
+  if (userID && days > 0) {
+    const expireDate = new Date();
+    expireDate.setDate(expireDate.getDate() + days);
+    db.ref('users/' + userID + '/subscription').set({ active: true, expires: expireDate.toISOString() });
+    alert('Subscription Activated for ' + userID);
+  } else {
+    alert('Please enter valid User ID and days');
+  }
+}
+
+function render() {
+  db.ref('matches').on('value', snapshot => {
+    const data = snapshot.val();
+    const home = document.getElementById('homeMatches');
+    const live = document.getElementById('liveMatches');
+    home.innerHTML = live.innerHTML = '';
+    for (let id in data) {
+      const m = data[id];
+      db.ref('users/' + currentUser).once('value').then(snap => {
+        const user = snap.val();
+        const now = new Date();
+        const start = new Date(m.startTime);
+        const diff = (start - now) / 1000;
+        const isSubscribed = user.subscription.active;
+        const overlay = diff > 0 ? `Starts in ${Math.floor(diff/60)} min` : (isSubscribed ? '' : '<button class="btn">Subscribe to Watch</button>');
+        const blurStyle = (diff > 0 || !isSubscribed) ? '' : 'display:none';
+        const matchDiv = `<div class="match">
+          <img src="${m.poster}">
+          <div class="blur-overlay" style="${blurStyle}">${overlay}</div>
+          <h3>${m.title}</h3>
+          <p>${m.desc}</p>
+          ${(diff <= 0 && isSubscribed) ? `<video src="${m.stream}" width="100%" controls></video>` : ''}
+        </div>`;
+        home.innerHTML += matchDiv;
+        if (diff <= 0) live.innerHTML += matchDiv;
+      });
+    }
+    document.getElementById('loading').style.display = 'none';
+  });
+
+  db.ref('news').on('value', snapshot => {
+    const data = snapshot.val();
+    const homeNews = document.getElementById('homeNews');
+    const allNews = document.getElementById('allNews');
+    homeNews.innerHTML = allNews.innerHTML = '';
+    for (let id in data) {
+      const n = data[id];
+      const newsDiv = `<div class="news">
+        <img src="${n.image}">
+        <h3>${n.title}</h3>
+        <p>${n.content}</p>
+      </div>`;
+      homeNews.innerHTML += newsDiv;
+      allNews.innerHTML += newsDiv;
+    }
+  });
+}
+</script></body>
+</html>
